@@ -37,8 +37,10 @@ GitHub Actions (手动或 cron)
 1. **Fork** 本仓库。
 2. 打开 `Settings → Secrets and variables → Actions`，新增 Secret：
    - Name：`DOMAIN`
-   - Secret：你的检测 Worker 主机名，**只填 host**，例如 `abc.workers.dev` 或 `check.example.com`
-   - 不需要写 `https://`、不需要写 `/check`，工作流会自动拼成 `https://<DOMAIN>/check?sstp=vpn:vpn@`
+    - Secret：你的检测 Worker 主机名，**只填 host**，例如 `abc.workers.dev` 或 `check.example.com`
+    - 不需要写 `https://`、不需要写 `/check`，工作流会自动拼成 `https://<DOMAIN>/check?sstp=vpn:vpn@`
+   - Name：`CHECK_TOKEN`（可选但推荐）
+    - Secret：与检测服务的 `TOKEN` 环境变量配对的令牌。工作流检测请求会带上 `X-Check-Token` 头，未配置则不发送该头。
 3. 打开 `Settings → Pages`，把 **Source** 选成 **GitHub Actions**（工作流通常也会自动开启，失败时按此手动配置）。
 4. 打开 `Actions → VPN Gate Node Check → Run workflow`，跑完即可访问：
    - 订阅：`https://<你的用户名>.github.io/<仓库名>/nodes.txt`
@@ -47,13 +49,7 @@ GitHub Actions (手动或 cron)
 
 ## 自动更新（可选）
 
-模板默认**不配置定时任务**，避免给你的仓库带来意外消耗。需要自动更新时，在 `.github/workflows/check.yml` 里取消注释：
-
-```yaml
-on:
-  schedule:
-    - cron: '*/30 * * * *'
-```
+模板默认**已开启定时检测**，每 2 小时运行一次（cron `0 */2 * * *`），配置在 `.github/workflows/check.yml` 的 `on.schedule`。如需关闭，把该条注释掉即可。
 
 注意事项：
 
@@ -69,15 +65,16 @@ on:
 | :--- | :--- | :--- |
 | `CHECK_WORKER` | 无（必需） | 检测地址前缀，必须以 `sstp=vpn:vpn@` 结尾。工作流由 Secret `DOMAIN` 拼出 |
 | `DOMAIN` | 无 | 仅工作流使用；Secret 形式，值为 Worker 的 host |
-| `CHECK_CONCURRENCY` | `24` | 并发检测数，建议 16–32 |
-| `CHECK_TIMEOUT` | `30` | 单节点检测超时（秒）。检测 Worker 通常十余秒内返回，不建议设太大 |
+| `CHECK_TOKEN` | 空（可选） | 检测请求携带的 `X-Check-Token` 请求头，与检测服务的 `TOKEN` 环境变量配对；可选但推荐，防止 Worker 被滥用 |
+| `CHECK_CONCURRENCY` | `20` | 并发检测数，建议 16–24 |
+| `CHECK_TIMEOUT` | `25` | 单节点检测超时（秒）。检测 Worker 通常十余秒内返回，不建议设太大 |
 | `CHECK_RETRIES` | `1` | 单节点检测失败后的重试次数，`0` 表示不重试 |
 | `CHECK_DEADLINE` | `1200` | 整轮检测的总截止时间（秒），超时未完成的节点按失败处理 |
-| `MAX_CHECK_NODES` | `0` | 最多检测多少个节点，`0` 表示全部；按 Ping 从低到高取 |
-| `MIN_SUCCESS_RATIO` | `0` | 成功率低于该比例时拒绝发布（0–1），`0` 表示不启用 |
+| `MAX_CHECK_NODES` | `150` | 最多检测多少个节点，`0` 表示全部；按 Ping 从低到高取 |
+| `MIN_SUCCESS_RATIO` | `0` | 成功率低于该比例时拒绝发布（0–1），`0` 表示不启用；工作流默认 `0.05` |
 | `MAX_RESIDENTIAL_PER_COUNTRY` | `50` | 每个国家/地区写入 nodes.txt 的住宅节点上限 |
 | `MAX_DATACENTER_PER_COUNTRY` | `30` | 每个国家/地区写入 nodes.txt 的机房/未知节点上限 |
-| `EDGE_PER_NODE` | `2` | 住宅和低延迟节点分配的优选入口备份数（`1` 表示不复制多线） |
+| `EDGE_PER_NODE` | `3` | 住宅和低延迟节点分配的优选入口备份数（`1` 表示不复制多线） |
 | `FAST_LATENCY_MS` | `1500` | 判定低延迟节点的阈值（毫秒），低于等于该值也会分配多入口备份 |
 | `PROBE_EDGES` | `1` | 是否对优选入口执行 Cloudflare `/cdn-cgi/trace` 探活过滤（`0` 关闭） |
 | `EDGE_PROBE_TIMEOUT` | `3.5` | 单个优选入口探活超时（秒） |
@@ -101,7 +98,7 @@ on:
 
 - 备注中的 `#`、`$` 会被剔除，避免破坏行格式
 - 每个国家/地区有数量上限（见上表），避免订阅过大
-- 住宅出口与低延迟节点默认轮换分配 2 个不同优选入口（例如 443 与 8443 交替，后缀 `-线1` / `-线2`）互为备份；如需单出口只保留 1 条，可设置 `EDGE_PER_NODE=1`
+- 住宅出口与低延迟节点默认轮换分配 3 个不同优选入口（例如 443 与 8443 交替，后缀 `-线1` / `-线2` / `-线3`）互为备份；如需单出口只保留 1 条，可设置 `EDGE_PER_NODE=1`
 
 ### `data.json`（schema_version = 1）
 

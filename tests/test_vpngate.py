@@ -1,6 +1,7 @@
 import base64
 
 import pytest
+import requests
 
 import vpngate
 from vpngate import ConfigError, Node
@@ -312,6 +313,67 @@ def test_check_one_retries_and_recovers(monkeypatch):
     res = vpngate.check_one(node, None, "https://w.example/check?sstp=vpn:vpn@", 5.0, retries=1, retry_delay=0.0)
     assert res["success"] is True
     assert calls["count"] == 2
+
+
+class _FakeResponse:
+    status_code = 200
+
+    def json(self):
+        return {"success": True, "responseTime": 10}
+
+
+class _CapturingSession:
+    def __init__(self) -> None:
+        self.last_headers = None
+        self.last_url = None
+
+    def get(self, url, timeout=None, headers=None):
+        self.last_url = url
+        self.last_headers = headers
+        return _FakeResponse()
+
+
+def test_check_once_sends_x_check_token_when_configured():
+    node = Node("a.opengw.net", 443, "1.1.1.1", "Japan", "JP")
+    session = _CapturingSession()
+    vpngate._check_once(
+        node,
+        session,
+        "https://w.example/check?sstp=vpn:vpn@",
+        5.0,
+        check_token="tok-123",
+    )
+    assert session.last_headers == {"X-Check-Token": "tok-123"}
+    assert "/check?sstp=vpn:vpn@" in session.last_url
+
+
+def test_check_once_omits_x_check_token_when_empty():
+    node = Node("a.opengw.net", 443, "1.1.1.1", "Japan", "JP")
+    session = _CapturingSession()
+    vpngate._check_once(
+        node,
+        session,
+        "https://w.example/check?sstp=vpn:vpn@",
+        5.0,
+        check_token="",
+    )
+    assert session.last_headers is None
+
+
+def test_check_once_does_not_mutate_session_global_headers():
+    node = Node("a.opengw.net", 443, "1.1.1.1", "Japan", "JP")
+    session = requests.Session()
+    session.headers.update({"X-Custom": "1"})
+    before = dict(session.headers)
+    vpngate._check_once(
+        node,
+        session,
+        "https://w.example/check?sstp=vpn:vpn@",
+        5.0,
+        check_token="tok-123",
+    )
+    assert "X-Check-Token" not in session.headers
+    assert dict(session.headers) == before
 
 
 def test_probe_edge_hosts_sorts_and_interleaves(monkeypatch):

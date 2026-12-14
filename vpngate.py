@@ -381,6 +381,7 @@ class Config:
     edge_probe_timeout: float = 3.5
     probe_edges: bool = True
     merge_mirror: bool = True
+    check_token: str = ""
 
     @classmethod
     def load(cls) -> "Config":
@@ -429,6 +430,7 @@ class Config:
             edge_probe_timeout=_env_float("EDGE_PROBE_TIMEOUT", 3.5, minimum=0.5),
             probe_edges=_env_bool("PROBE_EDGES", True),
             merge_mirror=_env_bool("MERGE_MIRROR", True),
+            check_token=os.environ.get("CHECK_TOKEN", ""),
         )
 
 
@@ -775,6 +777,7 @@ def _check_once(
     session: requests.Session,
     worker_base: str,
     timeout: float,
+    check_token: str = "",
 ) -> dict[str, Any]:
     result: dict[str, Any] = node.to_dict()
     result.update(
@@ -795,7 +798,8 @@ def _check_once(
     )
     url = worker_base + quote(f"{node.host}:{node.port}", safe="")
     try:
-        response = session.get(url, timeout=timeout)
+        extra_headers = {"X-Check-Token": check_token} if check_token else None
+        response = session.get(url, timeout=timeout, headers=extra_headers)
         if response.status_code != 200:
             result["error"] = f"HTTP {response.status_code}"
             result["worker_error"] = True
@@ -845,6 +849,7 @@ def check_one(
     retries: int = 0,
     retry_delay: float = 1.5,
     stop_event: threading.Event | None = None,
+    check_token: str = "",
 ) -> dict[str, Any]:
     if stop_event is not None and stop_event.is_set():
         stub = node.to_dict()
@@ -868,7 +873,7 @@ def check_one(
         return stub
 
     attempts = 1
-    result = _check_once(node, session, worker_base, timeout)
+    result = _check_once(node, session, worker_base, timeout, check_token)
     if result.get("rate_limited") and stop_event is not None:
         stop_event.set()
         result["attempts"] = attempts
@@ -882,7 +887,7 @@ def check_one(
         if retry_delay > 0:
             time.sleep(retry_delay)
         attempts += 1
-        result = _check_once(node, session, worker_base, timeout)
+        result = _check_once(node, session, worker_base, timeout, check_token)
         if result.get("rate_limited") and stop_event is not None:
             stop_event.set()
             break
@@ -904,7 +909,15 @@ def check_all(
     with ThreadPoolExecutor(max_workers=cfg.concurrency) as pool:
         futures = {
             pool.submit(
-                check_one, node, session, cfg.worker_base, cfg.check_timeout, retries, 1.5, stop_event
+                check_one,
+                node,
+                session,
+                cfg.worker_base,
+                cfg.check_timeout,
+                retries,
+                1.5,
+                stop_event,
+                cfg.check_token,
             ): node
             for node in nodes
         }
