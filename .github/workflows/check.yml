@@ -1,12 +1,12 @@
 name: VPN Gate Node Check
 
-# 模板仓库默认已开启定时检测，每 2 小时运行一次（cron '0 */2 * * *'）。
+# 模板仓库默认已开启定时检测，每 2 小时运行一次（cron '17 */2 * * *'，避开整点高峰，整点定时易被 GitHub 延迟或丢弃）。
 # 额度建议：Cloudflare Workers 免费日额 10 万次，单次检测约消耗 150~200 次请求（全天仅占 ~2%）；
 # 仓库连续 60 天无提交会自动暂停定时任务。如需关闭，注释掉 on.schedule 即可。
 
 on:
   schedule:
-    - cron: '0 */2 * * *'
+    - cron: '17 */2 * * *'
   workflow_dispatch:
     inputs:
       max_nodes:

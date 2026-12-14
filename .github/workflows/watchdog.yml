@@ -1,0 +1,36 @@
+name: Schedule Watchdog
+
+# 巡检：主检测工作流（check.yml，cron '17 */2 * * *'）若超过 2.5 小时没有运行记录，
+# 说明定时被 GitHub 延迟/丢弃，自动手动触发一次补跑。
+# 本工作流在每 2 小时的 47 分运行（主检测槽位后 30 分钟），与主定时错开。
+
+on:
+  schedule:
+    - cron: '47 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch main check if it has not run for over 2.5 hours
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api "repos/${{ github.repository }}/actions/workflows/check.yml/runs?per_page=1" --jq '.workflow_runs[0].created_at // empty')
+          now=$(date -u +%s)
+          if [ -z "$last" ]; then
+            age=999999
+          else
+            age=$(( now - $(date -u -d "$last" +%s) ))
+          fi
+          echo "check.yml last run: ${last:-none}, age: ${age}s"
+          if [ "$age" -gt 9000 ]; then
+            echo "Stale (>2.5h), dispatching check.yml to catch up"
+            gh workflow run check.yml --repo "${{ github.repository }}"
+          else
+            echo "Fresh enough, nothing to do"
+          fi
